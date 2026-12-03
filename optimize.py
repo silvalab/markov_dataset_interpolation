@@ -1,209 +1,180 @@
-import cma
-import multiprocessing
-import subprocess
-from scipy.stats import qmc
-import numpy as np
+#!/usr/bin/env python3
+"""Fit one Markov model to one dataset from one random start with CMA-ES.
+
+    python3 optimize.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991 --run-id 0
+
+Each run draws a scrambled-Sobol starting point inside the parameter bounds,
+then runs CMA-ES (population 50, step size 1) until 1e6 function evaluations;
+every other termination criterion is disabled. Candidates are scored in
+parallel by the C++ objective's ``batch_cost`` on the dataset's training
+points. Every 10,000 evaluations the current best is also scored on the
+held-out validation points and a line is appended to ``<output>/logs/<id>.txt``:
+
+    evaluations:train_cost,train_plus_val_cost,generalization_loss,progress,ratio
+
+The final result goes to ``<output>/models/<id>.txt``: best training cost on the
+first line, best parameter vector (comma-separated) on the second. A paper-scale
+fit is many independent starts per dataset; see ``submit_slurm.py``.
+"""
+
+import argparse
 import ctypes
-import sys
+import math
+import multiprocessing
 import os
 import shutil
+import sys
 import warnings
-import math
-import socket
+
+import cma
+import numpy as np
+from scipy.stats import qmc
+
+from model_io import DEFAULT_SOLVER, REPO_ROOT, init_dataset, load_topology, resolve_dataset
 from objective_bindings import load_objective
 
-warnings.filterwarnings("ignore",category=UserWarning)
+warnings.filterwarnings("ignore", category=UserWarning)
 
-#Command line arguments
-home_directory = str(sys.argv[1])
-id = int(sys.argv[2])
-model_number = int(sys.argv[3])
-stochastic_objective = int(sys.argv[4])
-noise_enabled = bool(stochastic_objective)
-use_scratch = bool(sys.argv[5]) if len(sys.argv) > 5 else False
-scratch_location = f"/scratch/meschoening.markovtrainer{id}" if use_scratch else None
+# Bounds: every rate parameter is searched in [RATE_MIN, RATE_MAX]; the last
+# two parameters are voltages in mV, searched in [V_MIN, V_MAX].
+RATE_MIN, RATE_MAX = -10, 10
+V_MIN, V_MAX = -80, 60
 
-#Dataset directory: 6th positional arg, defaults to datasets/EINaDataset.
-#os.path.join handles absolute paths correctly (absolute wins over home_directory).
-#normpath strips trailing slashes so basename returns the folder name.
-dataset_arg = sys.argv[6] if len(sys.argv) > 6 else "datasets/EINaDataset"
-dataset_dir_abs = os.path.normpath(os.path.join(home_directory, dataset_arg))
-dataset_basename = os.path.basename(dataset_dir_abs)
-if not os.path.isfile(os.path.join(dataset_dir_abs, "protocolsWT.lst")):
-    raise SystemExit(f"[CMAES-{id}] Dataset path does not contain protocolsWT.lst: {dataset_dir_abs}")
+LOG_EVERY = 10000  # evaluations between validation log lines
 
 
-#This part omitted for RIS version
-#copy working data into scratch
-if use_scratch:
-    if os.path.exists(f"/scratch/meschoening.markovtrainer{id}"):
-        shutil.rmtree(f"/scratch/meschoening.markovtrainer{id}")
-
-    try:
-        os.makedirs(f"/scratch/meschoening.markovtrainer{id}")
-    except OSError as error:
-        current_host = socket.gethostname()
-        msg = f"[CMAES-{id}] Scratch directory error on {current_host}: {error}"
-        print(msg)
-        subprocess.run(["python3", f"{home_directory}/telegram_push.py", msg])
-        exit()
-
-    #Populate scratch workspace with necessary files
-    try:
-        shutil.copy2(f"{home_directory}/cpp/bin/libhERGPSO.so",
-                     f"/scratch/meschoening.markovtrainer{id}/libhERGPSO.so")
-        shutil.copy2(f"{home_directory}/cpp/solver.txt",
-                     f"/scratch/meschoening.markovtrainer{id}/solver.txt")
-        shutil.copytree(dataset_dir_abs,
-                        f"/scratch/meschoening.markovtrainer{id}/{dataset_basename}")
-    except (OSError, shutil.Error) as error:
-        current_host = socket.gethostname()
-        msg = f"[CMAES-{id}] Scratch population error on {current_host}: {error}"
-        print(msg)
-        subprocess.run(["python3", f"{home_directory}/telegram_push.py", msg])
-        exit()
-
-rmin = -10
-rmax = 10
-vmin = -80
-vmax = 60
-
-objective = load_objective(os.path.join(home_directory, "cpp/bin/libhERGPSO.so"))
-
-num_threads = 1
-
-#Read data from model file
-model_file = open(os.path.join(home_directory,"models",f"{model_number}.txt"),"r")
-model_file_data = model_file.readlines()
-model_file.close()
-
-#Configure objective variables
-model_id = ctypes.c_int(int(model_file_data[0].strip('\n')))
-num_states = ctypes.c_int(int(model_file_data[1].strip('\n')))
-num_edges = ctypes.c_int(int(model_file_data[2].strip('\n')))
-temp_edges = []
-for i in model_file_data[3].strip('\n').split(','):
-    temp_edges.append(int(i))
-edges = (ctypes.c_int*len(temp_edges))(*temp_edges)
-model_root = ctypes.c_int(int(model_file_data[4].strip('\n')))
-
-num_params = int(objective.num_model_params(id,num_states,num_edges,edges,model_root))
-
-# Initialize batch evaluation cache
-if use_scratch:
-    protocols_path = os.path.join(scratch_location, dataset_basename, "protocolsWT.lst").encode()
-    solver_path = os.path.join(scratch_location, "solver.txt").encode()
-else:
-    protocols_path = os.path.join(dataset_dir_abs, "protocolsWT.lst").encode()
-    solver_path = os.path.join(home_directory, "cpp/solver.txt").encode()
-objective.batch_init(ctypes.c_char_p(protocols_path), ctypes.c_char_p(solver_path))
-
-lower_bounds = np.zeros(num_params)
-upper_bounds = np.zeros(num_params)
-
-lower_bounds[:num_params-2]=rmin
-upper_bounds[:num_params-2]=rmax
-lower_bounds[-2:]=vmin
-upper_bounds[-2:]=vmax
-
-def cost_single_dropout(params):
-    c_params = (ctypes.c_double*len(params))(*params)
-    c_scratch_location = ctypes.c_char_p(scratch_location.encode()) if scratch_location else None
-    cost = objective.dropout_cost_custom_model(id,num_states,num_edges,edges,model_root,c_params,ctypes.c_bool(False),ctypes.c_bool(use_scratch),c_scratch_location)
-    return float(cost)
-
-def cost_single(params):
-    c_params = (ctypes.c_double*len(params))(*params)
-    c_scratch_location = ctypes.c_char_p(scratch_location.encode()) if scratch_location else None
-    cost = objective.cost_custom_model(id,num_states,num_edges,edges,model_root,c_params,ctypes.c_bool(False),ctypes.c_bool(use_scratch),c_scratch_location)
-    return float(cost)
-
-def cost_validation(params):
-    c_params = (ctypes.c_double*len(params))(*params)
-    c_scratch_location = ctypes.c_char_p(scratch_location.encode()) if scratch_location else None
-    cost = objective.validation_cost_custom_model(id,num_states,num_edges,edges,model_root,c_params,ctypes.c_bool(False),ctypes.c_bool(use_scratch),c_scratch_location)
-    return float(cost)
-
-def batch_eval(solutions):
-    n = len(solutions)
-    flat_params = np.ascontiguousarray(np.array(solutions, dtype=np.float64).flatten())
-    c_params = flat_params.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-    results = np.zeros(n, dtype=np.float64)
-    c_results = results.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-    objective.batch_cost(
-        model_id, num_states, num_edges, edges, model_root,
-        c_params, ctypes.c_int(n), ctypes.c_int(num_params),
-        c_results, ctypes.c_int(int(os.environ.get('SLURM_CPUS_PER_TASK', multiprocessing.cpu_count())))
-    )
-    return results.tolist()
-
-#Save validation / gen loss at current iteration
-def log_progress(x,f,iters,vs,gls,tx):
-    raw_cost = cost_single(x)
-    validation = cost_validation(x)
-    validation+=raw_cost
-    vs.append(validation) #current validation to all array of all vals
-    generalization_loss = (validation/min(vs))-1
-    progress = 1000*((sum(tx[-1000:])/(1000*min(tx)))-1)
-    if progress==0: progress=10e-6
-    ratio = generalization_loss/progress
-    gls.append(ratio) #overfitting ratio
-    
-    logfile = open(f"{home_directory}/output/logs/{id}.txt","+a")
-    logfile.write(f"{iters}:{f},{validation},{generalization_loss},{progress},{ratio}\n")
-    logfile.close()
-    return vs,gls
-
-options = cma.CMAOptions()
-options.set('popsize',50)
-options.set('bounds',[lower_bounds,upper_bounds])
-options.set('maxfevals',1000000)
-
-#disable early termination for other reasons
-zero_term_options = ["mindx","minstd","tolfun","tolfunhist","tolfunrel","tolx"]
-for opt in zero_term_options:
-    options.set(opt,0)
-inf_term_options = ["tolconditioncov","tolfacupx","tolflatfitness","tolstagnation","tolupsigma","maxiter"]
-for opt in inf_term_options:
-    options.set(opt,math.inf)
-options.set('tolxstagnation',False)
+def parameter_bounds(num_params):
+    """Lower and upper bound arrays for a model with num_params parameters."""
+    lower = np.full(num_params, float(RATE_MIN))
+    upper = np.full(num_params, float(RATE_MAX))
+    lower[-2:] = V_MIN
+    upper[-2:] = V_MAX
+    return lower, upper
 
 
-sobol_sampler = qmc.Sobol(num_params,scramble=True)
-sobol_pt = sobol_sampler.random()
-starting_pos = qmc.scale(sobol_pt,lower_bounds,upper_bounds)
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dataset", required=True,
+                    help="dataset directory containing protocolsWT.lst (relative to the repo or absolute)")
+    ap.add_argument("--model", required=True, help="model number in models/ (1991 = INa, 111 = Ito) or a model file")
+    ap.add_argument("--run-id", type=int, required=True, help="integer id of this start; names the output files")
+    ap.add_argument("--output", default=os.path.join(REPO_ROOT, "output"),
+                    help="output root; logs/ and models/ are created under it (default: ./output)")
+    ap.add_argument("--threads", type=int, default=None,
+                    help="threads for batch evaluation (default: $SLURM_CPUS_PER_TASK, else all cores)")
+    ap.add_argument("--seed", type=int, default=None,
+                    help="seed for the Sobol starting point and CMA-ES (default: unseeded, as in the paper runs)")
+    ap.add_argument("--maxfevals", type=float, default=1e6, help="evaluation budget (default: 1e6)")
+    ap.add_argument("--popsize", type=int, default=50, help="CMA-ES population size (default: 50)")
+    ap.add_argument("--scratch", default=None,
+                    help="optional fast local directory; the dataset is copied to <scratch>/markovtrainer<id> "
+                         "for the run and removed afterwards")
+    return ap.parse_args(argv)
 
-cmaes = cma.CMAEvolutionStrategy(starting_pos,1,options=options)
 
-#CMA-ES loop
-if __name__=="__main__":
-    train_costs = []
-    vs,gls = [],[] #val costs, generalization loss
+def main(argv=None):
+    args = parse_args(argv)
+    run_id = args.run_id
+    dataset_dir = resolve_dataset(args.dataset)
+    threads = args.threads or int(os.environ.get("SLURM_CPUS_PER_TASK", multiprocessing.cpu_count()))
 
-    while not cmaes.stop():
-        solutions = cmaes.ask()
-        costs = batch_eval(solutions)
-        cmaes.tell(solutions, costs)
-        x,f,_ = cmaes.best.get()
-        iters = cmaes.result.evaluations
+    logs_dir = os.path.join(args.output, "logs")
+    models_dir = os.path.join(args.output, "models")
+    os.makedirs(logs_dir, exist_ok=True)
+    os.makedirs(models_dir, exist_ok=True)
+
+    scratch_dir = None
+    solver = DEFAULT_SOLVER
+    if args.scratch:
+        scratch_dir = os.path.join(args.scratch, f"markovtrainer{run_id}")
+        try:
+            if os.path.exists(scratch_dir):
+                shutil.rmtree(scratch_dir)
+            os.makedirs(scratch_dir)
+            shutil.copy2(DEFAULT_SOLVER, os.path.join(scratch_dir, "solver.txt"))
+            dataset_dir = shutil.copytree(dataset_dir, os.path.join(scratch_dir, os.path.basename(dataset_dir)))
+            solver = os.path.join(scratch_dir, "solver.txt")
+        except OSError as error:
+            sys.exit(f"[CMAES-{run_id}] could not populate scratch directory {scratch_dir}: {error}")
+
+    objective = load_objective()
+    topo = load_topology(args.model)
+    num_params = int(objective.num_model_params(*topo.args()))
+    init_dataset(objective, dataset_dir, solver)
+
+    lower, upper = parameter_bounds(num_params)
+
+    def cost_train(x):
+        c_x = (ctypes.c_double * num_params)(*x)
+        return float(objective.cost_custom_model(*topo.args(), c_x, False, False, None))
+
+    def cost_val(x):
+        c_x = (ctypes.c_double * num_params)(*x)
+        return float(objective.validation_cost_custom_model(*topo.args(), c_x, False, False, None))
+
+    def batch_eval(solutions):
+        flat = np.ascontiguousarray(np.asarray(solutions, dtype=np.float64).ravel())
+        results = np.zeros(len(solutions), dtype=np.float64)
+        objective.batch_cost(
+            *topo.args(),
+            flat.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            ctypes.c_int(len(solutions)), ctypes.c_int(num_params),
+            results.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            ctypes.c_int(threads))
+        return results.tolist()
+
+    def log_progress(x, f, evals, vals, train_costs):
+        """Score the current best on train + held-out points and append a log line."""
+        validation = cost_train(x) + cost_val(x)
+        vals.append(validation)
+        generalization_loss = validation / min(vals) - 1
+        progress = 1000 * (sum(train_costs[-1000:]) / (1000 * min(train_costs)) - 1)
+        if progress == 0:
+            progress = 10e-6
+        ratio = generalization_loss / progress
+        with open(os.path.join(logs_dir, f"{run_id}.txt"), "a") as log:
+            log.write(f"{evals}:{f},{validation},{generalization_loss},{progress},{ratio}\n")
+
+    options = cma.CMAOptions()
+    options.set("popsize", args.popsize)
+    options.set("bounds", [lower, upper])
+    options.set("maxfevals", args.maxfevals)
+    # Run the full evaluation budget: disable every other stopping rule.
+    for opt in ["mindx", "minstd", "tolfun", "tolfunhist", "tolfunrel", "tolx"]:
+        options.set(opt, 0)
+    for opt in ["tolconditioncov", "tolfacupx", "tolflatfitness", "tolstagnation", "tolupsigma", "maxiter"]:
+        options.set(opt, math.inf)
+    options.set("tolxstagnation", False)
+    if args.seed is not None:
+        options.set("seed", args.seed)
+
+    sobol = qmc.Sobol(num_params, scramble=True, seed=args.seed)
+    start = qmc.scale(sobol.random(), lower, upper)
+    es = cma.CMAEvolutionStrategy(start, 1, options=options)
+
+    train_costs, vals = [], []
+    while not es.stop():
+        solutions = es.ask()
+        es.tell(solutions, batch_eval(solutions))
+        x, f, _ = es.best.get()
+        evals = es.result.evaluations
         train_costs.append(f)
+        if evals % LOG_EVERY == 0:
+            log_progress(x, f, evals, vals, train_costs)
+        es.disp()
 
-        if iters%10000==0:
-            vs,gls = log_progress(x,f,iters,vs,gls,train_costs) #calculate validation and write to logfile
+    x, f, _ = es.best.get()
+    log_progress(x, f, es.result.evaluations, vals, train_costs)
+    print(es.result)
 
-        cmaes.disp() #Print progress to console
+    with open(os.path.join(models_dir, f"{run_id}.txt"), "w") as out:
+        out.write(str(es.result[1]) + "\n")
+        out.write(",".join(map(str, es.result[0])))
 
-    x,f,_ = cmaes.best.get()
-    discard = log_progress(x,f,cmaes.result.evaluations,vs,gls,train_costs)
-    print(cmaes.result)
+    objective.batch_cleanup()
+    if scratch_dir:
+        shutil.rmtree(scratch_dir)
 
-    output_file = open(os.path.join(home_directory,"output","models",f"{id}.txt"),"w+")
-    output_file.write(str(cmaes.result[1]) + "\n")
-    output_file.write(",".join(map(str,cmaes.result[0])))
-    output_file.close()
 
-objective.batch_cleanup()
-
-#Clean scratch workspace
-if use_scratch:
-    shutil.rmtree(f"/scratch/meschoening.markovtrainer{id}")
+if __name__ == "__main__":
+    main()

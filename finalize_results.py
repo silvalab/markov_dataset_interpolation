@@ -1,90 +1,67 @@
+#!/usr/bin/env python3
+"""Score every finished start of a round on its dataset's training and held-out points.
+
+    python3 finalize_results.py output --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991
+
+Reads every ``<results_dir>/models/<id>.txt`` written by ``optimize.py`` and
+writes ``<results_dir>/<name>.csv`` (``--csv`` overrides the path), a 3-row
+comma-separated array with one column per start:
+
+    row 0: start id
+    row 1: training cost (SSE over the training points)
+    row 2: training + validation cost (SSE over training and held-out points)
+
+Row 2 is the combined cost, not validation alone; subtract row 1 to get the
+held-out cost.
+"""
+
 import argparse
-import os
 import ctypes
+import os
+
 import numpy as np
 from tqdm import tqdm
+
+from model_io import init_dataset, load_topology
 from objective_bindings import load_objective
 
-parser = argparse.ArgumentParser(description='Finalize results by computing costs for all models in a directory')
-parser.add_argument('base_path', type=str, help='Base path to the results directory')
-args = parser.parse_args()
 
-base_path = args.base_path
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("results_dir", help="directory holding models/<id>.txt (e.g. output)")
+    ap.add_argument("--dataset", required=True, help="the dataset the round was fitted to")
+    ap.add_argument("--model", required=True, help="model number in models/, or a model file path")
+    ap.add_argument("--csv", default=None, help="output path (default: <results_dir>/<results_dir name>.csv)")
+    args = ap.parse_args()
 
-# Normalize path to handle trailing slashes
-base_path = os.path.normpath(base_path).rstrip(os.sep)
-folder_name = os.path.basename(base_path)
+    base = os.path.normpath(args.results_dir)
+    models_dir = os.path.join(base, "models")
+    out_path = args.csv or os.path.join(base, f"{os.path.basename(os.path.abspath(base))}.csv")
+    if os.path.exists(out_path):
+        raise SystemExit(f"{out_path} already exists; remove it or pass --csv.")
 
-# Auto-determine model number from folder name (first number before underscore)
-model_number = int(folder_name.split('_')[0])
+    objective = load_objective()
+    topo = load_topology(args.model)
+    n = objective.num_model_params(*topo.args())
+    init_dataset(objective, args.dataset)
 
-results_path = os.path.join(base_path,f"models")
-output_path = os.path.join(base_path,f"{folder_name}.csv")
+    ids, trains, combined = [], [], []
+    names = [f for f in os.listdir(models_dir) if f.endswith(".txt") and f[:-4].isdigit()]
+    for name in tqdm(sorted(names, key=lambda f: int(f[:-4]))):
+        with open(os.path.join(models_dir, name)) as f:
+            lines = f.read().splitlines()
+        x = [float(v) for v in lines[1].split(",")]
+        c_x = (ctypes.c_double * n)(*x)
+        train = objective.cost_custom_model(*topo.args(), c_x, False, False, None)
+        val = objective.validation_cost_custom_model(*topo.args(), c_x, False, False, None)
+        ids.append(int(name[:-4]))
+        trains.append(train)
+        combined.append(train + val)
+    objective.batch_cleanup()
 
-# Check if simulation results already exist
-if os.path.exists(output_path):
-    print(f"Warning: Simulation results already exist at {output_path}")
-    input("Press Enter to continue: ")
+    np.savetxt(out_path, np.vstack([ids, trains, combined]), delimiter=",")
+    print(f"wrote {out_path} ({len(ids)} starts)")
 
-objective = load_objective()
 
-#Read data from model file
-model_file = open(f"/home/research/meschoening/modular_markov_trainer/data/models/{model_number}.txt","r")
-model_file_data = model_file.readlines()
-model_file.close()
-
-scratch_location = os.path.join(os.getcwd(), "datasets")
-#os.makedirs(scratch_location, exist_ok=True)
-
-# Precompute ctypes pointer for scratch location
-c_scratch_location = ctypes.c_char_p(scratch_location.encode())
-
-#Configure objective variables
-id=0
-model_id = ctypes.c_int(int(model_file_data[0].strip('\n')))
-num_states = ctypes.c_int(int(model_file_data[1].strip('\n')))
-num_edges = ctypes.c_int(int(model_file_data[2].strip('\n')))
-temp_edges = []
-for i in model_file_data[3].strip('\n').split(','):
-    temp_edges.append(int(i))
-edges = (ctypes.c_int*len(temp_edges))(*temp_edges)
-model_root = ctypes.c_int(int(model_file_data[4].strip('\n')))
-
-def cost_single(params):
-    c_params = (ctypes.c_double*len(params))(*params)
-    cost = objective.cost_custom_model(id,num_states,num_edges,edges,model_root,c_params,ctypes.c_bool(False),ctypes.c_bool(True),c_scratch_location)
-    return float(cost)
-
-def cost_validation(params):
-    c_params = (ctypes.c_double*len(params))(*params)
-    cost = objective.validation_cost_custom_model(id,num_states,num_edges,edges,model_root,c_params,ctypes.c_bool(False),ctypes.c_bool(True),c_scratch_location)
-    return float(cost)
-
-ids,trains,vals = [],[],[]
-
-print("Parsing results...")
-
-for filename in tqdm(os.listdir(results_path)):
-    file = open(os.path.join(results_path,filename),"r")
-    data = file.readlines()
-    file.close()
-
-    idx = int(filename.split(".txt")[0])
-
-    pos = list(map(float,data[1].strip().split(',')))
-
-    train = cost_single(pos)
-    val = train+cost_validation(pos)
-
-    ids.append(idx)
-    trains.append(train)
-    vals.append(val)
-
-ids = np.array(ids)
-trains = np.array(trains)
-vals = np.array(vals)
-
-combined_data = np.vstack([ids,trains,vals])
-
-print("Saving output...")
-np.savetxt(output_path,combined_data,delimiter=",")
+if __name__ == "__main__":
+    main()
