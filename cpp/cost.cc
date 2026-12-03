@@ -7,9 +7,17 @@
 
 using Eigen::MatrixXd;
 
+// save_output=true appends each protocol's simulated output here: the file
+// named by $SIM_OUTPUTS_PATH, else sim_outputs.txt in the working directory.
+static const char* sim_outputs_path()
+{
+	const char* env = std::getenv("SIM_OUTPUTS_PATH");
+	return (env != nullptr && env[0] != '\0') ? env : "sim_outputs.txt";
+}
+
 void save_output(MatrixXd model_output, ProtocolParameter proto)
 {
-	const char* path = "/home/research/meschoening/markov_stochastic_objective/sim_outputs.txt";
+	const char* path = sim_outputs_path();
 	std::ofstream file(path, std::ios::app);
 	if(!file.is_open())
 	{
@@ -23,7 +31,7 @@ void save_output(MatrixXd model_output, ProtocolParameter proto)
 
 void save_output(std::vector<double> output, ProtocolParameter proto)
 {
-	const char* path = "/home/research/meschoening/markov_stochastic_objective/sim_outputs.txt";
+	const char* path = sim_outputs_path();
 	std::ofstream file(path, std::ios::app);
 	if(!file.is_open())
 	{

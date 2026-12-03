@@ -1,3 +1,11 @@
+"""Split each *_raw.dat in a dataset folder into training (<name>.dat) and
+held-out validation (<name>_val.dat) points, and copy the protocol files.
+
+    python3 markov_test_train_split.py datasets/EINaTrueTau-Base_SD /tmp/split --test-size 0.2 --seed 0
+
+The first and last point of every protocol always stay in training.
+"""
+
 import argparse
 import glob
 import os
@@ -16,9 +24,16 @@ def main(argv: list) -> int:
         "--test-size",
         type=float,
         default=0.2,
-        help="Percentage of datapoints to set aside for testing (default: 0.2)",
+        help="Fraction of datapoints to set aside for validation (default: 0.2)",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed for choosing the held-out points (default: unseeded)",
     )
     args = parser.parse_args(argv)
+    rng = np.random.default_rng(args.seed)
 
     baseline_data_loc = args.input_folder
     output_dir = args.output_folder
@@ -70,14 +85,15 @@ def main(argv: list) -> int:
         # np.random.randint(1, num_rows - 2, num_test_pts), which drew WITH
         # replacement -- so collisions silently shrank the held-out set below
         # the requested fraction -- and whose exclusive upper bound meant index
-        # num_rows-2 could never be held out at all.  Every -Split_SD dataset
-        # built before this fix carries both quirks; re-splitting an existing
-        # dataset with this version will not reproduce its current split.
+        # num_rows-2 could never be held out at all.  The -Split_SD datasets
+        # in datasets/ were split by that earlier version and are the canonical
+        # record of which points were held out; re-splitting with this version
+        # will not reproduce them.
         eligible = np.arange(1, num_rows - 1)
         num_test_pts = min(int(np.floor(test_size * num_rows)), len(eligible))
 
         if num_test_pts > 0:
-            test_pt_ids = np.random.choice(eligible, size=num_test_pts, replace=False)
+            test_pt_ids = rng.choice(eligible, size=num_test_pts, replace=False)
             test_pt_mask = np.isin(np.arange(num_rows), test_pt_ids)
         else:
             print(f"Warning: {name}_raw.dat has too few points for test split, using all for training...")

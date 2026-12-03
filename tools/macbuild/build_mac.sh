@@ -3,25 +3,17 @@
 # Build cpp/bin/libhERGPSO.so on an arm64 Mac.
 #
 # cpp/CMakeLists.txt has an if(APPLE) branch, so `cd cpp && cmake . && make`
-# works here: it drops the -march=x86-64-v3 pin (arm64 clang rejects it; the
-# pin is docs/adr/0004's and stays for every other build), links Homebrew
-# OpenBLAS (cblas.h, lapack.h AND lapacke.h in one library) and libomp in place
-# of the cluster's hardcoded lapacke path, force-includes mac_lapack_shim.h
-# (see that file for why), and names the output .so rather than .dylib.
+# also works here: it drops the -march=x86-64-v3 pin (arm64 clang rejects it)
+# and links Homebrew OpenBLAS (cblas.h, lapack.h and lapacke.h in one
+# library) and libomp, naming the output .so rather than .dylib.
 #
-# This script is a wrapper around that build. It checks the Homebrew
-# dependencies up front, builds out of source in OUTDIR so cpp/ stays clean,
-# deletes OUTDIR's CMakeCache.txt first so an edited CMakeLists.txt or a
-# changed prefix cannot be shadowed by a stale cache, installs to cpp/bin
-# (which nothing else does for you), and prints the staleness marker count.
+# This script wraps that build. It checks the Homebrew dependencies up front,
+# builds out of source in OUTDIR so cpp/ stays clean, deletes OUTDIR's
+# CMakeCache.txt first so a stale cache cannot shadow an edited
+# CMakeLists.txt, and installs to cpp/bin.
 #
-# THE RESULT IS A SMOKE TEST, NOT VALIDATION. It differs from the shipping
-# library in architecture, BLAS implementation and vectorization, so it cannot
-# settle a numerical question. Anything that gates a change -- tools/perf's
-# equivalence gate above all -- runs on the cluster. What this is good for is
-# catching a stale local library, which fails silently: a build predating the
-# configurable-peak work scores FLAG:-5 at a hardcoded sample 20, ignoring both
-# the .dat T column and stepsize.
+# A Mac library differs from a Linux x86-64 build in architecture, BLAS and
+# vectorization. Use it to run the code, not as a bit-for-bit reference.
 #
 # Usage: tools/macbuild/build_mac.sh [-o outdir]
 #   OPENBLAS_PREFIX, LIBOMP_PREFIX and EIGEN3_DIR (the directory holding
@@ -36,7 +28,7 @@ OUT="${TMPDIR:-/tmp}/markov_macbuild"
 while getopts "o:h" opt; do
   case "$opt" in
     o) OUT="$OPTARG" ;;
-    h) sed -n '2,29p' "$0"; exit 0 ;;
+    h) sed -n '2,20p' "$0"; exit 0 ;;
     *) exit 2 ;;
   esac
 done
@@ -72,7 +64,3 @@ mkdir -p "$REPO/cpp/bin"
 cp "$OUT/libhERGPSO.so" "$REPO/cpp/bin/libhERGPSO.so"
 echo "installed $REPO/cpp/bin/libhERGPSO.so"
 
-# The staleness check: 0 means the library predates the configurable peak
-# protocol and will misscore FLAG:-5 without saying so.
-n="$(strings "$REPO/cpp/bin/libhERGPSO.so" | grep -c 'FLAG:-5' || true)"
-echo "FLAG:-5 markers: $n (0 = stale, non-zero = has the configurable peak path)"

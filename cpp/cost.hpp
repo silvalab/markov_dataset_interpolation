@@ -7,7 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <cblas.h>
-#include <lapack.h>
+#include "lapack_compat.h"
 
 #include "model.hpp"
 #include "expm.hpp"

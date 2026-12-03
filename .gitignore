@@ -1,26 +1,20 @@
-.DS_Store
-._*
-
-# Large raw source data — sync out of band, not via git
-datasets/EINaSourceRaw/
-datasets/representative_traces.txt
-
-cpp/bin
+# Build output
+build/
+cpp/bin/
 cpp/libhERGPSO.so
 cpp/Makefile
 cpp/CMakeFiles/
 cpp/CMakeCache.txt
 cpp/CPackConfig.cmake
 cpp/CPackSourceConfig.cmake
-cpp/CTestTestfile.cmake
-cpp/DartConfiguration.tcl
 cpp/cmake_install.cmake
-__pycache__/
-sim_outputs.txt
-downloaded_results/
-figures/
-*.png
-testing/
 
-# Generated Claude Code review output
-.claude/reviews/
+# Fit results and logs (large; not tracked)
+output/
+sim_outputs.txt
+
+# Python and OS clutter
+__pycache__/
+*.pyc
+.DS_Store
+._*

@@ -27,8 +27,7 @@ _REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 # object rather than to whichever handle a caller happens to hold.
 _HANDLES = {}
 
-_BUILD_HINT = ('cd cpp && cmake -G "Unix Makefiles" . && make && '
-               'mkdir -p bin && cp libhERGPSO.so bin/')
+_BUILD_HINT = 'cmake -S cpp -B build && cmake --build build -j'
 
 # --- ctypes shorthands -------------------------------------------------------
 
@@ -109,8 +108,8 @@ def load_objective(lib_path=None):
             -- a scratch copy, or a worker process that was handed a path.
 
     Returns:
-        ctypes.CDLL with restype and argtypes set for all twelve exported
-        functions. Repeated calls for the same resolved path return the same
+        ctypes.CDLL with restype and argtypes set for every exported
+        function. Repeated calls for the same resolved path return the same
         handle.
 
     Raises:

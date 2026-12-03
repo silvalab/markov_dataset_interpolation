@@ -1,3 +1,11 @@
+"""Python wrappers that return per-protocol simulated outputs alongside the cost.
+
+Call ``model_io.init_dataset(objective, dataset)`` (i.e. ``batch_init``) first:
+every cost entry point reads its protocols from the set it loaded. The
+``use_scratch`` and ``scratch_location`` arguments are kept for compatibility
+with the C signatures and are ignored.
+"""
+
 import ctypes
 import numpy as np
 
@@ -11,8 +19,7 @@ def cost_with_outputs(objective, id, num_states, num_edges, edges, model_root,
         objective: CDLL handle from objective_bindings.load_objective()
         id, num_states, num_edges, edges, model_root: model topology (same as cost_custom_model)
         params: array-like of model parameters
-        use_scratch: whether to use scratch filesystem for protocols
-        scratch_location: path to scratch directory (None for default)
+        use_scratch, scratch_location: ignored; kept for signature compatibility
 
     Returns:
         total_cost (float): Total weighted cost
@@ -113,8 +120,7 @@ def validation_with_outputs(objective, id, num_states, num_edges, edges, model_r
         objective: CDLL handle from objective_bindings.load_objective()
         id, num_states, num_edges, edges, model_root: model topology (same as validation_cost_custom_model)
         params: array-like of model parameters
-        use_scratch: whether to use scratch filesystem for protocols
-        scratch_location: path to scratch directory (None for default)
+        use_scratch, scratch_location: ignored; kept for signature compatibility
 
     Returns:
         total_cost (float): Total weighted validation cost
