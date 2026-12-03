@@ -1,0 +1,6 @@
+# Python dependencies. Versions are the ones this repository was last tested
+# with (Python 3.13); nearby versions are expected to work.
+cma>=4.0
+numpy>=1.24
+scipy>=1.10
+tqdm>=4.60

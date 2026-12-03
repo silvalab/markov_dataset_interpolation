@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite it as below."
+title: "markov_dataset_interpolation"
+abstract: >-
+  Fitting Markov models of cardiac ion channels (INa, Ito) to voltage-clamp
+  summary data with and without cubic-spline interpolation of the training
+  points.
+authors:
+  - family-names: Schoening
+    given-names: Max
+type: software
+license: MIT
+repository-code: "https://github.com/meschoening/markov_dataset_interpolation"
+# Add the paper here once it has a DOI, as a preferred-citation block.
