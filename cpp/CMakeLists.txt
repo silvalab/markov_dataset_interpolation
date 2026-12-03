@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.0.0)
+cmake_minimum_required(VERSION 3.5)
 set(CMAKE_CXX_STANDARD 11)
 project(hERGPSO VERSION 0.1.0)
 
@@ -9,9 +9,9 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-# x86-64-v3 (AVX2 + FMA), NOT native: cluster nodes span Zen 3, Zen 4,
-# Cascadelake and Haswell. Haswell is the floor and supports v3; a
-# native build on Zen 4 would SIGILL there.
+# x86-64-v3 (AVX2 + FMA, Haswell or newer), NOT native: a library built with
+# -march=native on a newer CPU can die with SIGILL on an older node of the same
+# cluster. Edit this line if you need to run on pre-Haswell hardware.
 #
 # CACHE ... FORCE, not a plain set(): a plain set() creates a normal
 # variable that shadows the cache entry project() already initialised, so
@@ -26,9 +26,9 @@ endif()
 # before the per-config flags, so the -O3 here wins.  To try other flags, edit
 # this line -- a -D on the command line will not win.
 #
-# APPLE drops the -march: arm64 clang rejects x86-64-v3 outright. That build
-# exists to catch a stale local library and is a smoke test, not validation --
-# it differs from the cluster in architecture, BLAS and vectorization.
+# APPLE drops the -march: arm64 clang rejects x86-64-v3 outright. A Mac build
+# differs from the Linux one in architecture, BLAS and vectorization, so treat
+# it as a smoke test rather than a numerical reference.
 if(APPLE)
   set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG"
       CACHE STRING "Flags used by the CXX compiler during RELEASE builds."
@@ -38,8 +38,6 @@ else()
       CACHE STRING "Flags used by the CXX compiler during RELEASE builds."
       FORCE)
 endif()
-
-#set(Eigen3_DIR /home/research/meschoening/eigeninstall/)
 
 if(APPLE)
   # Homebrew OpenBLAS supplies cblas.h, lapack.h AND lapacke.h, so one library
@@ -53,22 +51,25 @@ if(APPLE)
     message(FATAL_ERROR "libopenblas not found under ${OPENBLAS_PREFIX}/lib -- "
                         "brew install openblas, or pass -DOPENBLAS_PREFIX=...")
   endif()
-  # CMAKE_PREFIX_PATH, not OpenMP_ROOT: the 3.0 minimum above leaves CMP0074
+  # CMAKE_PREFIX_PATH, not OpenMP_ROOT: the 3.5 minimum above leaves CMP0074
   # OLD, so <Package>_ROOT is ignored.
   list(APPEND CMAKE_PREFIX_PATH ${LIBOMP_PREFIX})
 else()
   find_package(BLAS REQUIRED)
   find_package(LAPACK REQUIRED)
+  # LAPACKE is not covered by FindLAPACK. Debian/Ubuntu: liblapacke-dev.
+  find_library(LAPACKE_LIBRARY lapacke HINTS /usr/lib/x86_64-linux-gnu)
+  if(NOT LAPACKE_LIBRARY)
+    message(FATAL_ERROR "liblapacke not found -- install liblapacke-dev, or "
+                        "pass -DLAPACKE_LIBRARY=/path/to/liblapacke.so")
+  endif()
 endif()
 find_package(OpenMP REQUIRED)
 find_package(Eigen3 REQUIRED NO_MODULE PATHS /eigen_install)
 
 #add_definitions(-DEIGEN_USE_LAPACKE_STRICT)
 
-include(CTest)
-enable_testing()
-
-set(HEADERS MarkovChannel.hpp cost.hpp model.hpp expm.hpp math.hpp modified_sobol.hpp graph.hpp matrix.hpp)
+set(HEADERS lapack_compat.h MarkovChannel.hpp cost.hpp model.hpp expm.hpp math.hpp modified_sobol.hpp graph.hpp matrix.hpp)
 
 set(SOURCES main.cc MarkovChannel.cc cost.cc model.cc expm.cc math.cc modified_sobol.cc graph.cc matrix.cc)
 
@@ -80,14 +81,17 @@ if(APPLE)
   # Every script loads libhERGPSO.so; CMake would otherwise emit .dylib.
   set_target_properties(hERGPSO PROPERTIES SUFFIX ".so")
   target_include_directories(hERGPSO PRIVATE ${OPENBLAS_PREFIX}/include)
-  # Homebrew's lapack.h declares dlange_/dgecon_ with hidden Fortran
-  # string-length args the cluster's header lacks; see the shim.
-  target_compile_options(hERGPSO PRIVATE
-      -include ${CMAKE_CURRENT_SOURCE_DIR}/../tools/macbuild/mac_lapack_shim.h)
   target_link_libraries(hERGPSO ${OPENBLAS_LIBRARY} OpenMP::OpenMP_CXX Eigen3::Eigen)
 else()
-  target_link_libraries(hERGPSO ${BLAS_LIBRARIES} /usr/lib/x86_64-linux-gnu/liblapacke.so OpenMP::OpenMP_CXX Eigen3::Eigen)
+  target_link_libraries(hERGPSO ${BLAS_LIBRARIES} ${LAPACK_LIBRARIES} ${LAPACKE_LIBRARY} OpenMP::OpenMP_CXX Eigen3::Eigen)
 endif()
+
+# Install to cpp/bin/libhERGPSO.so, the path every Python script loads, on
+# every build -- including an out-of-source one.
+add_custom_command(TARGET hERGPSO POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_SOURCE_DIR}/bin
+  COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:hERGPSO> ${CMAKE_CURRENT_SOURCE_DIR}/bin/libhERGPSO.so
+  COMMENT "Installing libhERGPSO.so to cpp/bin/")
 
 include_directories(/usr/include)
 
