@@ -1,0 +1,14 @@
+name: tauE_val
+source: tauE_val.dat
+v0: -120.0
+normalize: 0
+FLAG: 0
+weight: 1
+
+step {
+ dt: 10.0
+ stype: TAU
+ stepsize: 0.001
+ extra_args: 0.99
+ extra_args: 0.5
+}

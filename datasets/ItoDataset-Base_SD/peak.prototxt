@@ -1,0 +1,13 @@
+name: peak
+source: peak.dat
+v0: -70.0
+normalize: 1
+FLAG: -5
+weight: 1
+has_validation: 0
+
+step {
+ dt: 10
+ stype: TRACE
+ stepsize: 0.05
+}

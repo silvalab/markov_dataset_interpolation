@@ -1,0 +1,21 @@
+double init_mu: 0
+double init_std: 3.0
+double mut_prob: 0.5
+double update_mu_rates: 0
+double update_std_rates: 1
+double update_mu_args: 0
+double update_std_args: 1
+double gamma: 0.01
+double t0: 0.0001
+double rate_min: -10
+double rate_max: 10
+double arg_min: -80
+double arg_max: 60
+int k_max: 10000
+int step: 1
+int display: 100
+int n_chains: 1
+int restart: 50000
+string AWS_S3_path: s3://my-bucket/
+int snapshot: 1000
+

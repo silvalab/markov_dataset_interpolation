@@ -1,0 +1,12 @@
+name: gvE_val
+source: gvE_val.dat
+v0: -100.0
+normalize: 1
+FLAG: 0
+weight: 1
+
+step {
+ dt: 10.0
+ stype: PEAK
+ stepsize: 0.1
+}

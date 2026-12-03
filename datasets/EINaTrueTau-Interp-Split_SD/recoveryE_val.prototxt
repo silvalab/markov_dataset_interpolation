@@ -1,0 +1,24 @@
+name:     recoveryE_val
+source:   recoveryE_val.dat
+v0:       -100.0
+normalize: 1
+FLAG: 0
+weight: 1
+
+step {
+	dt: 500.0
+	vm: -20.0
+	stype: NONE
+}
+
+step {
+	vm: -100
+	stype: NONE
+}
+
+step {
+	vm: -20.0
+	dt: 100.0
+	stype: PEAK
+	stepsize: 0.1
+}

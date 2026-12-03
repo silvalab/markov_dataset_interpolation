@@ -1,0 +1,18 @@
+name: ssiE_val
+source: ssiE_val.dat
+v0:       -100.0
+normalize: 1
+FLAG: 0
+weight: 1
+
+step {
+	dt: 500.0
+	stype: NONE
+}
+
+step {
+	dt: 25.0
+	vm: -20
+	stype: PEAK
+	stepsize: 0.1
+}
