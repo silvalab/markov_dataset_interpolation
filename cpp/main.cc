@@ -12,11 +12,10 @@ using namespace std;
 
 std::default_random_engine generator(std::chrono::steady_clock::now().time_since_epoch().count());
 
-std::string home_directory = "/storage1/fs1/jonsilva/Active/meschoening/markov_spaces/";
-
 // Batch evaluation cache
 static bool                           batch_initialized = false;
 static std::vector<ProtocolParameter> batch_protos;
+static std::string                    batch_solver_path;
 
 int twod_index(int d1, int d2, int csize)
 {
@@ -48,27 +47,27 @@ void load_protocols(char *protolst, std::vector<ProtocolParameter>& ps) {
 	}
 }
 
-// Resolves the legacy solver.txt and protocolsWT.lst paths used when batch_init
-// has not populated batch_protos. Centralizes the use_scratch / scratch_location
-// fallback logic that was previously duplicated across every cost entry point.
-static void resolve_legacy_paths(bool use_scratch,
-                                 const char* scratch_location,
+// Every cost entry point reads its protocols from the set batch_init loaded.
+// The use_scratch / scratch_location arguments are kept in the C signatures
+// for ABI compatibility with existing callers, but no longer select a path:
+// the paths they used to resolve to were hardcoded to one cluster account.
+//
+// Fail closed: without batch_init the protocol set would be empty, cost_main
+// would iterate zero protocols, and every vector would score exactly 0.0.
+static void resolve_legacy_paths(bool /*use_scratch*/,
+                                 const char* /*scratch_location*/,
                                  std::string& solver_loc,
                                  std::string& protocols_loc)
 {
-    if (use_scratch) {
-        std::string location;
-        if (scratch_location != nullptr && std::strlen(scratch_location) > 0) {
-            location = std::string(scratch_location);
-        } else {
-            location = "/scratch/meschoening.markovtrainer";
-        }
-        solver_loc = location + "/solver.txt";
-        protocols_loc = location + "/EINaDataset/protocolsWT.lst";
-    } else {
-        solver_loc = "/home/e.schoening/markov_stochastic_objective/cpp/solver.txt";
-        protocols_loc = "/home/e.schoening/markov_stochastic_objective/datasets/EINaDataset/protocolsWT.lst";
+    if (!batch_initialized) {
+        fprintf(stderr,
+                "FATAL: a cost function was called before batch_init.  Call "
+                "batch_init(protocols_path, solver_path) with the dataset's "
+                "protocolsWT.lst first.\n");
+        std::abort();
     }
+    solver_loc = batch_solver_path;
+    protocols_loc.clear();
 }
 
 //Implements stochasticity by omitting set percent of training datapoints from objective
@@ -170,84 +169,15 @@ int num_model_params(int id, int num_states, int num_edges, int * edges, int roo
     return total_params;
 }
 
-// double * multi_cost_custom_model(int id, int num_states, int num_edges, int * edges, int root, int num_costs, double * params)
-// {
-//     std::ifstream sim_txt("/home/e.schoening/markov_spaces_home/cpp/solver.txt");
-//     SimulationParameters sim_params(sim_txt);
-//     vector<ProtocolParameter> protos;
-//     //load_protocols("/home/e.schoening/markov_spaces_home/py/INaHEKDataset/protocolsWT.lst",protos);
-//     //load_protocols("/home/e.schoening/markov_spaces_home/py/ItoDataset/protocolsWT.lst",protos);
-//     //load_protocols("/home/e.schoening/markov_spaces_home/py/JINaDataset/protocolsWT.lst",protos);
-//     load_protocols("/home/e.schoening/markov_spaces_home/py/EINaDataset/protocolsWT.lst",protos);
-//     //load_protocols("/storage1/fs1/jonsilva/Active/meschoening/markov_spaces/py/Data/protocolsWT.lst",protos);
-
-//     vector<int> model_edges;
-//     for(int i=0; i<num_edges*2; i++)
-//     {
-//         model_edges.push_back(edges[i]);
-//     }
-
-//     Model model(id,num_states,model_edges,root);
-
-//     int total_params = model.rs.size()+model.rk.size()+model.args.size();
-//     //cout << total_params;
-//     double * output_costs = new double[num_costs];
-
-//     for(int i=0; i<num_costs; i++)
-//     {
-//         for(int j=0; j<total_params; j++)
-//         {
-//             int index = twod_index(i,j,total_params);
-//             if(j<model.rs.size())
-//             {
-//                 model.rs[j]=params[index];
-//             }
-//             else if(j<model.rs.size()+model.rk.size())
-//             {
-//                 model.rk[j-model.rs.size()]=params[index];
-//             }
-//             else
-//             {
-//                 model.args[j-(model.rs.size()+model.rk.size())]=params[index];
-//             }
-//         }
-//         double temp_cost = cost_main(model,protos,false);
-//         if(temp_cost > 0)
-//         {
-//             output_costs[i]=temp_cost;
-//         }
-//         else{
-//             output_costs[i]=500000000;
-//         }
-//     }
-//     return output_costs;
-// }
-
 double manual_drop_cost_custom_model(int id, int num_states, int num_edges, int * edges, int root, double * params, int * n_drops, int * reversed_locations, bool save_output)
 {
         //DROPOUT IS NOW SET TO 20%
     vector<ProtocolParameter> protos;
 
-    //For RIS train data handling
-    //load_protocols("/home/e.schoening/markov_spaces_home/py/EINaDataset/protocolsWT.lst",protos);
-    //std::ifstream sim_txt("/home/e.schoening/markov_spaces_home/cpp/solver.txt");
-
-    //For McKelvey Cluster train data handling
-    std::string location = "/scratch/meschoening.markovtrainer";
-    std::string loc_with_id = location + std::to_string(id);
-    std::string solver_loc = loc_with_id + "/solver.txt";
-    std::string protocols_loc = loc_with_id + "/EINaDataset/protocolsWT.lst";
-
-    //convert to writable array of chars :(
-    char* c_solver_loc = new char[solver_loc.length() +1];
-    std::strcpy(c_solver_loc,solver_loc.c_str());
-
-    char* c_protocols_loc = new char[protocols_loc.length() + 1];
-    std::strcpy(c_protocols_loc,protocols_loc.c_str());
-
-    //shove dynamically created paths into solver
-    std::ifstream sim_txt(c_solver_loc);
-    load_protocols(c_protocols_loc,protos);
+    std::string solver_loc, protocols_loc;
+    resolve_legacy_paths(false, nullptr, solver_loc, protocols_loc);
+    std::ifstream sim_txt(solver_loc);
+    protos = batch_protos;
 
     //dropout selected training points
     external_dropout(n_drops,reversed_locations,protos);
@@ -351,6 +281,14 @@ void batch_init(const char* protocols_path, const char* solver_path)
     load_protocols(c_proto_path, batch_protos);
     delete[] c_proto_path;
 
+    if (batch_protos.empty()) {
+        fprintf(stderr,
+                "FATAL: batch_init loaded no protocols from %s.  Check that the "
+                "path names an existing protocolsWT.lst.\n", protocols_path);
+        std::abort();
+    }
+
+    batch_solver_path = std::string(solver_path);
     batch_initialized = true;
 }
 
@@ -575,19 +513,6 @@ double cost_custom_model(int id, int num_states, int num_edges, int * edges, int
 
     double output = cost_main(model,protos,save_output);
 
-    //export q matrix for lucas!
-    /*vector<double> filled_q = model.Q;
-    ofstream qmatrix_file("/home/e.schoening/markov_spaces_home/py/IPC/qmatrix.txt");
-    ostream_iterator<double> output_iterator(qmatrix_file, "\n");
-    copy(begin(filled_q), end(filled_q), output_iterator);
-    qmatrix_file.close();
-
-    //export rate_vec for me
-    vector<double> filled_rates = model.r_vec;
-    ofstream rvec_file("/home/e.schoening/markov_spaces_home/py/IPC/r_vec.txt");
-    ostream_iterator<double> rvec_output_iterator(rvec_file, "\n");
-    copy(begin(filled_rates), end(filled_rates), rvec_output_iterator);
-    rvec_file.close();*/
 
     //std::cout << model.rs.size() << "\n";
     //std::cout << model.rk.size();
