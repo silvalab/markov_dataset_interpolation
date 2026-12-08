@@ -10,5 +10,5 @@ authors:
     given-names: Max
 type: software
 license: MIT
-repository-code: "https://github.com/meschoening/markov_dataset_interpolation"
+repository-code: "https://github.com/silvalab/markov_dataset_interpolation"
 # Add the paper here once it has a DOI, as a preferred-citation block.
