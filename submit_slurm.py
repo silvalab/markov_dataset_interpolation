@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Submit a round of independent CMA-ES starts to a SLURM cluster and wait for it.
 
-    python3 submit_slurm.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991 \\
+    python3 submit_slurm.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina \\
         --account MY_ACCOUNT --partition MY_PARTITION [--container markov.sif]
 
 Writes one job script per start to ``<output>/job_files/`` and submits it with
@@ -37,7 +37,7 @@ JOB_PREFIX = "CMAES-"
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", required=True, help="dataset directory containing protocolsWT.lst")
-    ap.add_argument("--model", required=True, help="model number in models/ (1991 = INa, 111 = Ito)")
+    ap.add_argument("--model", required=True, help="model name in models/ (1991-ina = INa, 111-ito = Ito) or a model file")
     ap.add_argument("--output", default=os.path.join(REPO_ROOT, "output"), help="output root (default: ./output)")
     ap.add_argument("--starts", type=int, default=500, help="number of independent starts (default: 500)")
     ap.add_argument("--max-jobs", type=int, default=18, help="jobs in flight at once (default: 18)")

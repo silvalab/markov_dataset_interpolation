@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Evaluate one parameter vector on one dataset: training and validation cost.
 
-    python3 evaluate.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991 \\
+    python3 evaluate.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina \\
         --params output/models/0.txt
 
 ``--params`` takes either a result file written by ``optimize.py`` (cost on the
@@ -29,7 +29,7 @@ def read_vector(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", required=True, help="dataset directory containing protocolsWT.lst")
-    ap.add_argument("--model", required=True, help="model number in models/, or a model file path")
+    ap.add_argument("--model", required=True, help="model name in models/ (e.g. 1991-ina), or a model file path")
     ap.add_argument("--params", help="result file or comma-separated parameter vector file")
     ap.add_argument("--seed", type=int, default=0, help="seed for the random vector (no --params)")
     args = ap.parse_args()
