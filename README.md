@@ -34,6 +34,7 @@ The pipeline has four steps:
 | `sim_output_interface.py` | Optional: returns per-protocol simulated curves alongside the cost. |
 | `models/` | Model topologies: `1991.txt` (INa), `111.txt` (Ito). |
 | `datasets/` | The six datasets used in the paper. See [`datasets/README.md`](datasets/README.md). |
+| `results/` | The top 20 parameter sets from each of the four fits in the paper. See [`results/README.md`](results/README.md). |
 
 ## Requirements
 
