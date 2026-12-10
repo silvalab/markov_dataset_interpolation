@@ -33,7 +33,7 @@ class Topology:
 
 
 def resolve_model_path(model):
-    """Accept a model number (``1991``) or a path to a model file."""
+    """Accept a model name (``1991-ina``) or a path to a model file."""
     if os.path.isfile(model):
         return model
     path = os.path.join(REPO_ROOT, "models", f"{model}.txt")

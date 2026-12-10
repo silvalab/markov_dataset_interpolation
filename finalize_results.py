@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score every finished start of a round on its dataset's training and held-out points.
 
-    python3 finalize_results.py output --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991
+    python3 finalize_results.py output --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina
 
 Reads every ``<results_dir>/models/<id>.txt`` written by ``optimize.py`` and
 writes ``<results_dir>/<name>.csv`` (``--csv`` overrides the path), a 3-row
@@ -30,7 +30,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("results_dir", help="directory holding models/<id>.txt (e.g. output)")
     ap.add_argument("--dataset", required=True, help="the dataset the round was fitted to")
-    ap.add_argument("--model", required=True, help="model number in models/, or a model file path")
+    ap.add_argument("--model", required=True, help="model name in models/ (e.g. 1991-ina), or a model file path")
     ap.add_argument("--csv", default=None, help="output path (default: <results_dir>/<results_dir name>.csv)")
     args = ap.parse_args()
 

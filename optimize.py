@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fit one Markov model to one dataset from one random start with CMA-ES.
 
-    python3 optimize.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991 --run-id 0
+    python3 optimize.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina --run-id 0
 
 Each run draws a scrambled-Sobol starting point inside the parameter bounds,
 then runs CMA-ES (population 50, step size 1) until 1e6 function evaluations;
@@ -56,7 +56,7 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset", required=True,
                     help="dataset directory containing protocolsWT.lst (relative to the repo or absolute)")
-    ap.add_argument("--model", required=True, help="model number in models/ (1991 = INa, 111 = Ito) or a model file")
+    ap.add_argument("--model", required=True, help="model name in models/ (1991-ina = INa, 111-ito = Ito) or a model file")
     ap.add_argument("--run-id", type=int, required=True, help="integer id of this start; names the output files")
     ap.add_argument("--output", default=os.path.join(REPO_ROOT, "output"),
                     help="output root; logs/ and models/ are created under it (default: ./output)")
