@@ -3,8 +3,8 @@
 Code and data for fitting Markov models of cardiac ion channels to voltage-clamp
 summary data, comparing fits to the measured points alone ("Base") with fits to
 the same data augmented by cubic-spline interpolation ("Interp"). Two channels
-are included: the sodium current (INa, model 1991) and the transient outward
-potassium current (Ito, model 111).
+are included: the sodium current (INa, `models/1991-ina.txt`) and the transient outward
+potassium current (Ito, `models/111-ito.txt`).
 
 The pipeline has four steps:
 
@@ -32,7 +32,7 @@ The pipeline has four steps:
 | `cubicspline_interpolate_dataset.py` | Cubic-spline midpoint interpolation of a dataset. |
 | `markov_test_train_split.py` | Train/validation split of a dataset. |
 | `sim_output_interface.py` | Optional: returns per-protocol simulated curves alongside the cost. |
-| `models/` | Model topologies: `1991.txt` (INa), `111.txt` (Ito). |
+| `models/` | Model topologies: `1991-ina.txt` (INa), `111-ito.txt` (Ito). |
 | `datasets/` | The six datasets used in the paper. See [`datasets/README.md`](datasets/README.md). |
 | `results/` | The top 20 parameter sets from each of the four fits in the paper. See [`results/README.md`](results/README.md). |
 
@@ -68,7 +68,7 @@ LAPACKE is somewhere unusual, pass `-DLAPACKE_LIBRARY=/path/to/liblapacke.so`.
 Check the build:
 
 ```bash
-python3 evaluate.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991
+python3 evaluate.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina
 ```
 
 This scores a random parameter vector and prints its training and validation
@@ -79,7 +79,7 @@ cost.
 One start:
 
 ```bash
-python3 optimize.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991 --run-id 0
+python3 optimize.py --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina --run-id 0
 ```
 
 Each start writes `output/models/<id>.txt`, which holds the best training cost
@@ -93,9 +93,9 @@ The paper fits 500 independent starts per dataset and model. On a SLURM cluster:
 
 ```bash
 for arm in Base Interp; do
-  python3 submit_slurm.py --dataset datasets/EINaTrueTau-$arm-Split_SD --model 1991 \
+  python3 submit_slurm.py --dataset datasets/EINaTrueTau-$arm-Split_SD --model 1991-ina \
       --output output/ina_$arm --account MY_ACCOUNT --partition MY_PARTITION
-  python3 submit_slurm.py --dataset datasets/ItoDataset-$arm-Split_SD --model 111 \
+  python3 submit_slurm.py --dataset datasets/ItoDataset-$arm-Split_SD --model 111-ito \
       --output output/ito_$arm --account MY_ACCOUNT --partition MY_PARTITION
 done
 ```
@@ -105,7 +105,7 @@ resubmits only the starts that have no result file. Pass `--container image.sif`
 to run each start inside an Apptainer image. Then score every start:
 
 ```bash
-python3 finalize_results.py output/ina_Interp --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991
+python3 finalize_results.py output/ina_Interp --dataset datasets/EINaTrueTau-Interp-Split_SD --model 1991-ina
 ```
 
 This writes `output/ina_Interp/ina_Interp.csv`. Row 0 is the start id, row 1
